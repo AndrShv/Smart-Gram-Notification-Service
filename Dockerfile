@@ -13,6 +13,6 @@ RUN apt-get update && apt-get install -y \
 WORKDIR /app
 
 COPY target/SmartGram-Notification-Service-1.0-SNAPSHOT.jar app.jar
-EXPOSE 8083
+EXPOSE 8084
 
 ENTRYPOINT ["java", "-Djava.awt.headless=true", "-jar", "app.jar"]
