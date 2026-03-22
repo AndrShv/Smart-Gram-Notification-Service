@@ -1,0 +1,497 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SmartGram — Уведомления</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <link rel="stylesheet" th:href="@{/css/notification.css}">
+</head>
+<body>
+
+<div class="space-background">
+    <div class="stars"></div>
+    <div class="stars2"></div>
+    <div class="stars3"></div>
+</div>
+<div class="aurora">
+    <div class="aurora-blob"></div>
+    <div class="aurora-blob"></div>
+    <div class="aurora-blob"></div>
+</div>
+
+<!-- TOP BAR -->
+<header class="top-bar">
+    <div class="top-bar-content">
+        <a href="http://localhost:8083/home" class="back-btn"><i class="fas fa-arrow-left"></i></a>
+        <span class="page-title">Уведомления</span>
+        <button class="mark-all-btn" id="markAllBtn">
+            <i class="fas fa-check-double"></i> Прочитать все
+        </button>
+    </div>
+</header>
+
+<!-- MAIN -->
+<main class="main-content">
+
+    <!-- FILTER TABS -->
+    <div class="filter-bar">
+        <button class="filter-tab active" data-filter="all">Все</button>
+        <button class="filter-tab" data-filter="unread">Непрочитанные</button>
+        <button class="filter-tab" data-filter="POST_LIKED">Лайки</button>
+        <button class="filter-tab" data-filter="PROFILE_FOLLOWED,SUBSCRIPTION_NEW">Подписки</button>
+        <button class="filter-tab" data-filter="POST_COMMENTED">Комментарии</button>
+        <button class="filter-tab" data-filter="STORY_VIEWED,STORY_CREATED">Истории</button>
+    </div>
+
+    <!-- SKELETON while loading -->
+    <div id="skeletonLoader">
+        <div class="skeleton-list">
+            <div class="section-label" style="padding:12px 16px 6px">Загрузка...</div>
+            ${[...Array(6)].map((_, i) => `
+            <div class="skeleton-card" style="animation-delay:${i*0.07}s">
+                <div class="skeleton-avatar"></div>
+                <div class="skeleton-lines">
+                    <div class="skeleton-line" style="width:${60+Math.random()*30}%"></div>
+                    <div class="skeleton-line short"></div>
+                </div>
+            </div>`).join('')}
+        </div>
+    </div>
+
+    <!-- ACTUAL LIST (hidden until loaded) -->
+    <div id="notifContent" style="display:none">
+        <div id="notifListWrapper"></div>
+    </div>
+
+</main>
+
+<!-- PROFILE PEEK MODAL -->
+<div class="modal-overlay" id="profileModal">
+    <div class="profile-peek" style="position:relative">
+        <button class="peek-close" id="peekClose"><i class="fas fa-xmark"></i></button>
+        <div class="peek-handle"></div>
+        <div class="peek-header">
+            <img class="peek-avatar" id="peekAvatar" src="/images/default-avatar.png" alt="">
+            <div>
+                <div class="peek-name" id="peekName">—</div>
+                <div class="peek-username" id="peekUsername"></div>
+            </div>
+        </div>
+        <div class="peek-stats">
+            <div class="peek-stat">
+                <div class="peek-stat-num" id="peekPosts">—</div>
+                <div class="peek-stat-label">Постов</div>
+            </div>
+            <div class="peek-stat">
+                <div class="peek-stat-num" id="peekFollowers">—</div>
+                <div class="peek-stat-label">Подписчиков</div>
+            </div>
+            <div class="peek-stat">
+                <div class="peek-stat-num" id="peekFollowing">—</div>
+                <div class="peek-stat-label">Подписок</div>
+            </div>
+        </div>
+        <div class="peek-actions">
+            <button class="peek-btn secondary" id="peekViewProfile">Открыть профиль</button>
+            <button class="peek-btn primary" id="peekFollowBtn">Подписаться</button>
+        </div>
+    </div>
+</div>
+
+<!-- TOAST -->
+<div class="toast" id="toast"></div>
+
+<!-- BOTTOM NAV -->
+<nav class="bottom-nav">
+    <a href="http://localhost:8083/home"     class="nav-item"><i class="fas fa-house"></i><span>Главная</span></a>
+    <a href="http://localhost:8083/search"   class="nav-item"><i class="fas fa-magnifying-glass"></i><span>Поиск</span></a>
+    <a href="http://localhost:8083/messages" class="nav-item"><i class="fas fa-comment-dots"></i><span>Чаты</span></a>
+    <a href="http://localhost:8083/profile"  class="nav-item"><i class="fas fa-user"></i><span>Профиль</span></a>
+    <a href="http://localhost:8083/settings" class="nav-item"><i class="fas fa-gear"></i><span>Настройки</span></a>
+</nav>
+
+<script>
+    (async function() {
+
+        // ── STATE ──
+        let allNotifications = [];
+        let profiles = {};
+        let followingIds = new Set();
+        let myUserId = null;
+        let currentFilter = 'all';
+
+        // ── ELEMENTS ──
+        const skeleton      = document.getElementById('skeletonLoader');
+        const notifContent  = document.getElementById('notifContent');
+        const listWrapper   = document.getElementById('notifListWrapper');
+        const markAllBtn    = document.getElementById('markAllBtn');
+        const profileModal  = document.getElementById('profileModal');
+        const peekClose     = document.getElementById('peekClose');
+        const toast         = document.getElementById('toast');
+
+        // ── INIT ──
+        try {
+            const meRes = await fetch('/api/auth/me', { credentials: 'include' });
+            if (meRes.ok) { const me = await meRes.json(); myUserId = me.id || me.userId; }
+        } catch {}
+
+        if (myUserId) {
+            try {
+                const fRes = await fetch(`/api/subscriptions/${myUserId}/followings`, { credentials: 'include' });
+                if (fRes.ok) {
+                    const list = await fRes.json();
+                    list.forEach(f => {
+                        const id = f.followingUserId || f.targetUserId || f.userId || f.id;
+                        if (id) followingIds.add(String(id));
+                    });
+                }
+            } catch {}
+        }
+
+        await loadNotifications();
+
+        // ── FILTER TABS ──
+        document.querySelectorAll('.filter-tab').forEach(tab => {
+            tab.addEventListener('click', () => {
+                document.querySelectorAll('.filter-tab').forEach(t => t.classList.remove('active'));
+                tab.classList.add('active');
+                currentFilter = tab.dataset.filter;
+                renderList();
+            });
+        });
+
+        // ── MARK ALL READ ──
+        markAllBtn.addEventListener('click', async () => {
+            try {
+                const res = await fetch('/api/notifications/my/read-all', { method: 'PATCH', credentials: 'include' });
+                if (res.ok) {
+                    allNotifications.forEach(n => n.read = true);
+                    renderList();
+                    showToast('✓ Все уведомления прочитаны');
+                }
+            } catch { showToast('Ошибка — попробуй снова'); }
+        });
+
+        // ── CLOSE MODAL ──
+        peekClose.addEventListener('click', () => profileModal.classList.remove('show'));
+        profileModal.addEventListener('click', e => { if (e.target === profileModal) profileModal.classList.remove('show'); });
+
+        // ── LOAD ──
+        async function loadNotifications() {
+            try {
+                const res = await fetch('/api/notifications/my', { credentials: 'include' });
+                if (res.ok) allNotifications = await res.json();
+            } catch {}
+            skeleton.style.display = 'none';
+            notifContent.style.display = '';
+            renderList();
+        }
+
+        // ── RENDER ──
+        function renderList() {
+            const filtered = filterNotifications(allNotifications, currentFilter);
+            listWrapper.innerHTML = '';
+
+            if (!filtered.length) {
+                listWrapper.innerHTML = `
+                    <div class="empty-state">
+                        <i class="fas fa-bell-slash"></i>
+                        <p>Уведомлений нет</p>
+                    </div>`;
+                return;
+            }
+
+            // Group: today / yesterday / earlier
+            const groups = groupByDate(filtered);
+            groups.forEach(({ label, items }) => {
+                const sec = document.createElement('div');
+                sec.innerHTML = `<div class="section-label">${label}</div>`;
+                const ul = document.createElement('div');
+                ul.className = 'notif-list';
+
+                items.forEach((n, idx) => {
+                    const card = buildCard(n, idx);
+                    ul.appendChild(card);
+                });
+                sec.appendChild(ul);
+                listWrapper.appendChild(sec);
+            });
+        }
+
+        function filterNotifications(list, filter) {
+            if (filter === 'all') return list;
+            if (filter === 'unread') return list.filter(n => !n.read);
+            const types = filter.split(',');
+            return list.filter(n => types.includes(n.type));
+        }
+
+        function groupByDate(list) {
+            const now   = new Date();
+            const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+            const yday  = new Date(today - 86400000);
+
+            const groups = { today: [], yesterday: [], earlier: [] };
+            list.forEach(n => {
+                const d = new Date(n.createdAt);
+                if (d >= today) groups.today.push(n);
+                else if (d >= yday) groups.yesterday.push(n);
+                else groups.earlier.push(n);
+            });
+
+            const result = [];
+            if (groups.today.length)     result.push({ label: 'Сегодня',   items: groups.today });
+            if (groups.yesterday.length) result.push({ label: 'Вчера',     items: groups.yesterday });
+            if (groups.earlier.length)   result.push({ label: 'Ранее',     items: groups.earlier });
+            return result;
+        }
+
+        function buildCard(n, idx) {
+            const card = document.createElement('div');
+            card.className = `notif-card ${n.read ? '' : 'unread'}`;
+            card.style.animationDelay = (idx * 0.04) + 's';
+
+            const { iconClass, iconEl, actionText } = getTypeInfo(n);
+
+            // actor avatar
+            const avatarSrc = (profiles[n.actorId]?.avatarUrl) || '/images/default-avatar.png';
+            const actorName = profiles[n.actorId]?.name || n.username || '?';
+
+            const isFollow = n.type === 'PROFILE_FOLLOWED' || n.type === 'SUBSCRIPTION_NEW';
+            const isPost   = n.type === 'POST_LIKED' || n.type === 'POST_COMMENTED';
+            const isStory  = n.type === 'STORY_VIEWED' || n.type === 'STORY_CREATED';
+
+            const thumbHtml = isPost && n.entityId
+                ? `<img class="notif-thumb" src="/api/posts/${n.entityId}/photo" onerror="this.style.display='none'" alt="">`
+                : '';
+
+            const followBtnHtml = isFollow
+                ? `<button class="notif-follow-btn ${followingIds.has(String(n.actorId)) ? 'following' : ''}" data-uid="${n.actorId}">
+                     ${followingIds.has(String(n.actorId)) ? 'Отписаться' : 'Подписаться'}
+                   </button>`
+                : '';
+
+            const unreadDot = n.read ? '' : `<div class="unread-dot"></div>`;
+            const deleteBtn = `<button class="delete-btn" data-id="${n.id}" title="Удалить"><i class="fas fa-xmark"></i></button>`;
+
+            card.innerHTML = `
+                ${unreadDot}
+                <div class="notif-avatar-wrap">
+                    <img class="notif-avatar" src="${avatarSrc}" alt="${actorName}"
+                         onerror="this.src='/images/default-avatar.png'">
+                    <div class="notif-type-icon ${iconClass}">${iconEl}</div>
+                </div>
+                <div class="notif-body">
+                    <div class="notif-text"><strong>${actorName}</strong> ${actionText}${n.message ? ': ' + n.message : ''}</div>
+                    <div class="notif-time">${formatTime(n.createdAt)}</div>
+                </div>
+                ${thumbHtml}
+                ${followBtnHtml}
+                ${!followBtnHtml ? deleteBtn : deleteBtn}
+            `;
+
+            // ── click card: mark read + navigate ──
+            card.addEventListener('click', async (e) => {
+                if (e.target.closest('.notif-follow-btn') || e.target.closest('.delete-btn')) return;
+
+                if (!n.read) {
+                    n.read = true;
+                    card.classList.remove('unread');
+                    const dot = card.querySelector('.unread-dot');
+                    if (dot) dot.remove();
+                    try { await fetch(`/api/notifications/${n.id}/read`, { method: 'PATCH', credentials: 'include' }); } catch {}
+                }
+
+                // navigate
+                if (isPost && n.entityId) {
+                    window.location.href = `/post/${n.entityId}`;
+                } else if (isStory && n.entityId) {
+                    window.location.href = `/stories/${n.entityId}`;
+                } else if (isFollow) {
+                    openProfilePeek(n.actorId);
+                } else {
+                    openProfilePeek(n.actorId);
+                }
+            });
+
+            // ── avatar click → peek ──
+            card.querySelector('.notif-avatar').addEventListener('click', (e) => {
+                e.stopPropagation();
+                openProfilePeek(n.actorId);
+            });
+
+            // ── follow button ──
+            const followBtn = card.querySelector('.notif-follow-btn');
+            if (followBtn) {
+                followBtn.addEventListener('click', async (e) => {
+                    e.stopPropagation();
+                    const uid = followBtn.dataset.uid;
+                    const isNowFollowing = followingIds.has(String(uid));
+                    try {
+                        if (isNowFollowing) {
+                            const res = await fetch(`/api/subscriptions/${uid}/unsubscribe`, { method: 'DELETE', credentials: 'include' });
+                            if (res.ok) {
+                                followingIds.delete(String(uid));
+                                updateAllFollowBtns(uid, false);
+                            }
+                        } else {
+                            const res = await fetch(`/api/subscriptions/${uid}/subscribe`, { method: 'POST', credentials: 'include' });
+                            if (res.ok || res.status === 409) {
+                                followingIds.add(String(uid));
+                                updateAllFollowBtns(uid, true);
+                            }
+                        }
+                    } catch {}
+                });
+            }
+
+            // ── delete button ──
+            const delBtn = card.querySelector('.delete-btn');
+            if (delBtn) {
+                delBtn.addEventListener('click', async (e) => {
+                    e.stopPropagation();
+                    const id = delBtn.dataset.id;
+                    try {
+                        const res = await fetch(`/api/notifications/${id}`, { method: 'DELETE', credentials: 'include' });
+                        if (res.ok) {
+                            allNotifications = allNotifications.filter(x => x.id !== id);
+                            card.style.animation = 'none';
+                            card.style.transition = 'opacity .25s, transform .25s';
+                            card.style.opacity = '0';
+                            card.style.transform = 'translateX(20px)';
+                            setTimeout(() => renderList(), 260);
+                        }
+                    } catch {}
+                });
+            }
+
+            // lazy-load profile if not cached
+            if (!profiles[n.actorId]) {
+                fetchProfile(n.actorId).then(p => {
+                    if (p) {
+                        profiles[n.actorId] = p;
+                        // update avatar & name in this card
+                        const av = card.querySelector('.notif-avatar');
+                        if (av) { av.src = p.avatarUrl || '/images/default-avatar.png'; av.alt = p.name || '?'; }
+                        const nm = card.querySelector('.notif-text strong');
+                        if (nm) nm.textContent = p.name || n.username || '?';
+                    }
+                });
+            }
+
+            return card;
+        }
+
+        function updateAllFollowBtns(uid, isFollowing) {
+            document.querySelectorAll(`.notif-follow-btn[data-uid="${uid}"]`).forEach(b => {
+                b.textContent = isFollowing ? 'Отписаться' : 'Подписаться';
+                b.classList.toggle('following', isFollowing);
+            });
+            // also update peek modal
+            const peekBtn = document.getElementById('peekFollowBtn');
+            if (peekBtn && peekBtn.dataset.uid === String(uid)) {
+                peekBtn.textContent = isFollowing ? 'Отписаться' : 'Подписаться';
+                peekBtn.dataset.following = isFollowing ? '1' : '0';
+            }
+        }
+
+        // ── PROFILE PEEK ──
+        async function openProfilePeek(actorId) {
+            profileModal.classList.add('show');
+
+            // Reset
+            document.getElementById('peekAvatar').src = '/images/default-avatar.png';
+            document.getElementById('peekName').textContent = '—';
+            document.getElementById('peekUsername').textContent = '';
+            document.getElementById('peekPosts').textContent = '—';
+            document.getElementById('peekFollowers').textContent = '—';
+            document.getElementById('peekFollowing').textContent = '—';
+
+            const profile = profiles[actorId] || await fetchProfile(actorId);
+            if (profile) {
+                profiles[actorId] = profile;
+                document.getElementById('peekAvatar').src = profile.avatarUrl || '/images/default-avatar.png';
+                document.getElementById('peekName').textContent = (profile.name || '') + ' ' + (profile.surname || '');
+                document.getElementById('peekUsername').textContent = profile.username ? '@' + profile.username : '';
+                document.getElementById('peekPosts').textContent    = profile.postsCount    ?? '—';
+                document.getElementById('peekFollowers').textContent = profile.followersCount ?? '—';
+                document.getElementById('peekFollowing').textContent = profile.followingCount  ?? '—';
+            }
+
+            // View profile button
+            document.getElementById('peekViewProfile').onclick = () => {
+                window.location.href = `/api/profile/${actorId}`;
+            };
+
+            // Follow button
+            const peekFollowBtn = document.getElementById('peekFollowBtn');
+            const isF = followingIds.has(String(actorId));
+            peekFollowBtn.textContent = isF ? 'Отписаться' : 'Подписаться';
+            peekFollowBtn.dataset.uid = actorId;
+            peekFollowBtn.dataset.following = isF ? '1' : '0';
+
+            peekFollowBtn.onclick = async () => {
+                const uid = peekFollowBtn.dataset.uid;
+                const isNowF = peekFollowBtn.dataset.following === '1';
+                try {
+                    if (isNowF) {
+                        const res = await fetch(`/api/subscriptions/${uid}/unsubscribe`, { method: 'DELETE', credentials: 'include' });
+                        if (res.ok) { followingIds.delete(String(uid)); updateAllFollowBtns(uid, false); }
+                    } else {
+                        const res = await fetch(`/api/subscriptions/${uid}/subscribe`, { method: 'POST', credentials: 'include' });
+                        if (res.ok || res.status === 409) { followingIds.add(String(uid)); updateAllFollowBtns(uid, true); }
+                    }
+                } catch {}
+            };
+        }
+
+        // ── HELPERS ──
+        async function fetchProfile(uid) {
+            try {
+                const res = await fetch(`/api/profiles/user/${uid}`, { credentials: 'include' });
+                return res.ok ? await res.json() : null;
+            } catch { return null; }
+        }
+
+        function getTypeInfo(n) {
+            switch (n.type) {
+                case 'POST_LIKED':
+                    return { iconClass: 'like', iconEl: '<i class="fas fa-heart"></i>', actionText: 'лайкнул(а) ваш пост' };
+                case 'POST_COMMENTED':
+                    return { iconClass: 'comment', iconEl: '<i class="fas fa-comment"></i>', actionText: 'прокомментировал(а) пост' };
+                case 'PROFILE_FOLLOWED':
+                case 'SUBSCRIPTION_NEW':
+                    return { iconClass: 'follow', iconEl: '<i class="fas fa-user-plus"></i>', actionText: 'подписался(ась) на вас' };
+                case 'STORY_VIEWED':
+                    return { iconClass: 'story', iconEl: '<i class="fas fa-eye"></i>', actionText: 'просмотрел(а) вашу историю' };
+                case 'STORY_CREATED':
+                    return { iconClass: 'story', iconEl: '<i class="fas fa-circle-play"></i>', actionText: 'опубликовал(а) историю' };
+                case 'POST_CREATED':
+                    return { iconClass: 'default', iconEl: '<i class="fas fa-image"></i>', actionText: 'опубликовал(а) пост' };
+                default:
+                    return { iconClass: 'default', iconEl: '<i class="fas fa-bell"></i>', actionText: n.message || 'уведомление' };
+            }
+        }
+
+        function formatTime(ts) {
+            if (!ts) return '';
+            const d = Math.floor((Date.now() - new Date(ts)) / 1000);
+            if (d < 60)    return 'только что';
+            if (d < 3600)  return Math.floor(d / 60) + ' мин назад';
+            if (d < 86400) return Math.floor(d / 3600) + ' ч назад';
+            if (d < 86400 * 7) return Math.floor(d / 86400) + ' дн назад';
+            return new Date(ts).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' });
+        }
+
+        function showToast(msg) {
+            toast.textContent = msg;
+            toast.classList.add('show');
+            setTimeout(() => toast.classList.remove('show'), 2800);
+        }
+
+    })();
+</script>
+</body>
+</html>
