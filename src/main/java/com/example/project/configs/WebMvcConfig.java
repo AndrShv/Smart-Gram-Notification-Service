@@ -13,7 +13,7 @@ public class WebMvcConfig implements WebMvcConfigurer {
 
     @Override
     public void addResourceHandlers(ResourceHandlerRegistry registry) {
-        registry.addResourceHandler("/static.css/**")
+        registry.addResourceHandler("/static/**")
                 .addResourceLocations("classpath:/static/css/");
 
         registry.addResourceHandler("/js/**")

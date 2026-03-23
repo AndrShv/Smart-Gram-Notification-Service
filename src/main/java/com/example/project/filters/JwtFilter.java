@@ -118,7 +118,7 @@ public class JwtFilter extends OncePerRequestFilter {
                         path.startsWith("/api/auth/") && !path.equals("/api/auth/me") ||
                         path.startsWith("/auth/") ||
                         path.startsWith("/oauth2/") ||
-                        path.startsWith("/static.css/") ||
+                        path.startsWith("/static/") ||
                         path.startsWith("/static/") ||
                         path.startsWith("/images/") ||
                         path.startsWith("/actuator/") ||
