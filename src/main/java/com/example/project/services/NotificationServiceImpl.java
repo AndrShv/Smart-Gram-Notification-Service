@@ -3,6 +3,7 @@ package com.example.project.services;
 import com.example.project.client.AuthClient;
 import com.example.project.dto.UserResponseDTO;
 import com.example.project.entity.Notification;
+import com.example.project.enums.NotificationType;
 import com.example.project.exceptions.UnauthorizedException;
 import com.example.project.repository.NotificationRepository;
 import lombok.RequiredArgsConstructor;
@@ -10,6 +11,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
 
@@ -20,6 +22,25 @@ public class NotificationServiceImpl {
 
     private final NotificationRepository notificationRepository;
     private final AuthClient authClient;
+
+
+    @Transactional
+    public Notification createForCurrentUser() {
+        UUID userId = resolveCurrentUserId();
+
+        Notification notification = Notification.builder()
+                .recipientId(userId)
+                .actorId(userId)
+                .entityId(UUID.randomUUID().toString())
+                .type(NotificationType.POST_LIKED)
+                .username("k6_test")
+                .message("Stress test notification")
+                .read(false)
+                .createdAt(LocalDateTime.now())
+                .build();
+
+        return notificationRepository.save(notification);
+    }
 
     public List<Notification> getCurrentUserNotifications() {
         UUID userId = resolveCurrentUserId();
