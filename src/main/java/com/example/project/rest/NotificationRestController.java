@@ -1,5 +1,6 @@
 package com.example.project.rest;
 
+import com.example.project.dto.CreateNotificationRequest;
 import com.example.project.dto.NotificationDTO;
 import com.example.project.entity.Notification;
 import com.example.project.mappers.NotificationMapper;
@@ -21,6 +22,11 @@ public class NotificationRestController {
     private final NotificationServiceImpl notificationService;
     private final NotificationMapper notificationMapper;
 
+    @PostMapping("/test")
+    public ResponseEntity<NotificationDTO> createTest() {
+        Notification notification = notificationService.createForCurrentUser();
+        return ResponseEntity.status(201).body(notificationMapper.toDto(notification));
+    }
     @GetMapping("/my")
     public ResponseEntity<List<NotificationDTO>> myNotifications() {
         List<Notification> list = notificationService.getCurrentUserNotifications();
